@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com https://unpkg.com; font-src https://fonts.gstatic.com https://unpkg.com; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://cdn.jsdelivr.net https://storage.googleapis.com; media-src 'self' blob: mediastream:; img-src 'self' data: blob:">
+<title>Date Night</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%AC%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,500;1,600&family=Geist:wght@300;400;500;600;800;900&family=Geist+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" integrity="sha384-6p9AefaqUhEVheRlj1mpAkbngHXy9mbYMrIdcIt4Jlc9lOLIablJq3bBsLOjGwZ7" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- Host: setup -->
+<section id="setup" class="screen">
+  <div class="setup">
+    <div class="setup-intro">
+      <h1>Tonight,<br><em>just the two of us.</em></h1>
+      <p>Pick the film, write her a note, and send one private link. The movie streams straight from your laptop to hers.</p>
+      <ul class="tips">
+        <li><i class="ph ph-browser"></i>Open this in Chrome or Edge</li>
+        <li><i class="ph ph-headphones"></i>Wear headphones so your mic stays clean</li>
+      </ul>
+    </div>
+    <form class="panel" id="setupForm">
+      <div class="row">
+        <label>Your name<input name="host" required maxlength="40" autocomplete="given-name"></label>
+        <label>Her name<input name="guest" required maxlength="40"></label>
+      </div>
+      <div class="field">
+        <span class="label">The movie</span>
+        <label class="drop">
+          <input type="file" class="movie-input" accept="video/*,.mkv,.mp4,.webm,.mov,.m4v" aria-label="Choose the movie file">
+          <i class="ph ph-film-slate"></i>
+          <span class="movie-name">Choose a file or drop it here</span>
+          <small>You can also do this later, in the lobby.</small>
+        </label>
+      </div>
+      <label>Movie title<input name="title" maxlength="120"></label>
+      <label>Date and time<input type="datetime-local" name="when" required></label>
+      <label>Your note to her<textarea name="note" rows="4" maxlength="600" required></textarea></label>
+      <button class="btn primary">Create the invite</button>
+    </form>
+  </div>
+</section>
+
+<!-- Guest: envelope -->
+<section id="envelope" class="screen">
+  <div class="stage">
+    <p class="for" id="envFor"></p>
+    <button class="env" id="openEnv" aria-label="Open your invitation">
+      <span class="env-back"></span>
+      <span class="env-letter"><span id="envLetterName"></span></span>
+      <span class="env-front"></span>
+      <span class="env-flap"></span>
+      <span class="seal" id="sealIni"></span>
+    </button>
+    <p class="hint">Tap the seal to open. Sound on.</p>
+  </div>
+</section>
+
+<!-- Guest: the letter -->
+<section id="note" class="screen">
+  <article class="vellum">
+    <p class="letter" id="noteText" aria-live="polite"></p>
+    <p class="sign" id="noteSign"></p>
+    <button class="btn primary reveal" id="toTicket" hidden>See your ticket</button>
+  </article>
+</section>
+
+<!-- Guest: the ticket -->
+<section id="ticket" class="screen">
+  <div class="stage">
+    <div class="ticket" id="ticketCard" role="img" aria-label="Your movie ticket"></div>
+    <button class="btn primary" id="takeSeat">Take my seat</button>
+    <p class="hint">Your camera and mic let you see and hear each other. Turn them off anytime.</p>
+  </div>
+</section>
+
+<!-- Both: candle-lit lobby -->
+<section id="lobby" class="screen">
+  <div class="stage narrow">
+    <div class="candles" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h2 id="lobbyTitle"></h2>
+    <p id="lobbyText" class="muted"></p>
+    <div id="linkBox" class="linkbox" hidden>
+      <input id="inviteLink" readonly aria-label="Invite link">
+      <button class="btn" id="copyLink"><i class="ph ph-copy"></i>Copy</button>
+    </div>
+    <div id="hostTools" class="hosttools" hidden>
+      <label class="drop small">
+        <input type="file" class="movie-input" accept="video/*,.mkv,.mp4,.webm,.mov,.m4v" aria-label="Choose the movie file">
+        <i class="ph ph-film-slate"></i>
+        <span class="movie-name">Choose the movie, or drop it here</span>
+      </label>
+      <div class="hostlinks">
+        <button class="btn ghost small" id="useSample"><i class="ph ph-film-strip"></i>Use the sample clip</button>
+        <button class="btn ghost small" id="previewHer"><i class="ph ph-eye"></i>Preview her side</button>
+      </div>
+    </div>
+    <button class="btn primary" id="startDate" hidden disabled>Start the movie</button>
+    <button class="btn ghost small" id="musicToggle"><i class="ph ph-music-notes"></i><span>Music on</span></button>
+  </div>
+</section>
+
+<!-- Both: the movie -->
+<section id="theater" class="screen">
+  <video id="movie" playsinline></video>
+  <div id="bar" class="glass">
+    <button class="ib" id="playBtn" aria-label="Play or pause"><i class="ph ph-play"></i></button>
+    <span id="tCur">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" step="0.1" value="0" aria-label="Seek">
+    <span id="tDur">0:00</span>
+    <i class="ph ph-speaker-high vol-ic" aria-hidden="true"></i>
+    <input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+    <span class="sep" aria-hidden="true"></span>
+    <button class="ib" id="micBtn" aria-label="Microphone" title="Mic (M)"><i class="ph ph-microphone"></i></button>
+    <button class="ib" id="camBtn" aria-label="Camera" title="Camera (V)"><i class="ph ph-video-camera"></i></button>
+    <button class="ib" id="chatBtn" aria-label="Chat history" title="Chat (C)"><i class="ph ph-chats-circle"></i></button>
+    <button class="ib" id="fitBtn" aria-label="Fill the screen" title="Fill screen"><i class="ph ph-arrows-out-simple"></i></button>
+    <button class="ib" id="fsBtn" aria-label="Fullscreen" title="Fullscreen (F)"><i class="ph ph-corners-out"></i></button>
+    <button class="ib" id="endBtn" aria-label="End our date" title="End our date"><i class="ph ph-moon-stars"></i></button>
+    <span id="ping" title="Delay between you two"></span>
+  </div>
+</section>
+
+<!-- Both: photobooth after the movie -->
+<section id="booth" class="screen">
+  <div class="booth" id="boothStage">
+    <h2>Photobooth</h2>
+    <p class="muted">Four photos, a few seconds apart. Squeeze in.</p>
+    <div class="booth-frame">
+      <figure><video id="boothL" autoplay playsinline muted></video><figcaption id="boothLName"></figcaption></figure>
+      <figure><video id="boothR" autoplay playsinline muted></video><figcaption id="boothRName"></figcaption></figure>
+      <div class="booth-count" id="boothCount" aria-live="assertive"></div>
+      <div class="booth-flash" id="boothFlash"></div>
+    </div>
+    <p class="booth-pose" id="boothPose" aria-live="polite"></p>
+    <div class="booth-actions">
+      <button class="btn primary" id="boothGo"><i class="ph ph-camera"></i>Take our photos</button>
+      <button class="btn ghost small" id="boothSkip">Skip to the memory card</button>
+    </div>
+  </div>
+  <div class="booth-result" id="boothResult" hidden>
+    <canvas id="strip" width="900" height="2000"></canvas>
+    <div class="panel booth-side">
+      <h2>Look at you two</h2>
+      <button class="btn primary" id="stripUse">Continue</button>
+      <button class="btn" id="stripSave"><i class="ph ph-download-simple"></i>Save the photostrip</button>
+      <button class="btn ghost small" id="stripRetake"><i class="ph ph-arrow-counter-clockwise"></i>Retake</button>
+    </div>
+  </div>
+</section>
+
+<!-- Both: after the movie -->
+<section id="end" class="screen">
+  <div class="endwrap">
+    <canvas id="card" width="1080" height="1350"></canvas>
+    <div class="endside panel">
+      <h2>How was our date?</h2>
+      <div id="rateMe" class="hearts" role="group" aria-label="Your rating"></div>
+      <p id="rateThem" class="muted"></p>
+      <h3>Same time next week?</h3>
+      <div class="yesyes"><button class="btn" data-yes>Yes</button><button class="btn" data-yes>Yes</button></div>
+      <p id="yesNote" class="muted"></p>
+      <button class="btn primary" id="saveCard"><i class="ph ph-download-simple"></i>Save the card</button>
+      <button class="btn" id="addCal" hidden><i class="ph ph-calendar-plus"></i>Add to calendar</button>
+      <button class="btn ghost small" id="backMovie"><i class="ph ph-arrow-counter-clockwise"></i>Back to the movie</button>
+    </div>
+  </div>
+</section>
+
+<!-- Opening: shown on the closed velvet curtains (curtain.js draws them) -->
+<div id="nowShowing" hidden>
+  <p class="ns-kicker">Now showing</p>
+  <h2 id="nsTitle"></h2>
+  <p id="nsNames"></p>
+</div>
+
+<div id="cams" class="ui" hidden>
+  <div class="bubble" id="bMe"><video id="camMe" autoplay playsinline muted></video><span class="ini"></span><i class="ph ph-microphone-slash off-mic"></i></div>
+  <span class="link-heart" aria-hidden="true">&#9829;</span>
+  <div class="bubble" id="bThem"><video id="camThem" autoplay playsinline></video><span class="ini"></span><i class="ph ph-microphone-slash off-mic"></i></div>
+  <button class="ib fx glass" id="fxBtn" hidden aria-label="Camera filters" title="Filters"><i class="ph ph-magic-wand"></i></button>
+  <div id="fxPick" class="glass" hidden></div>
+</div>
+
+<div id="floats" aria-hidden="true"></div>
+
+<div id="dock" hidden>
+  <aside id="chat" class="glass ui" hidden>
+    <header><span>Just us</span><button class="ib" id="chatMin" aria-label="Minimize chat"><i class="ph ph-minus"></i></button></header>
+    <div id="msgs"></div>
+  </aside>
+  <div id="feed" aria-live="polite"></div>
+  <div class="dockbar glass ui">
+    <div id="reactbar"></div>
+    <form id="chatForm">
+      <button type="button" class="ib" id="chatToggle" aria-label="Show chat history" title="Chat history"><i class="ph ph-chat-circle"></i></button>
+      <input id="chatIn" maxlength="500" placeholder="Say something sweet" autocomplete="off" aria-label="Message">
+      <button class="ib send" aria-label="Send"><i class="ph ph-paper-plane-tilt"></i></button>
+    </form>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

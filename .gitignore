@@ -1,0 +1,5 @@
+.claude/
+.playwright-mcp/
+*.mp4
+*.mkv
+!sample.mp4
