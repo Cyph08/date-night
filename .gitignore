@@ -4,3 +4,5 @@
 *.mkv
 !sample.mp4
 .wrangler/
+.env
+.dev.vars
