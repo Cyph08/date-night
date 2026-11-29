@@ -1,0 +1,12 @@
+name = "date-night"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[observability]
+enabled = true
+
+# Plenty for her and WhatsApp's preview fetcher; stops anyone hammering it.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
