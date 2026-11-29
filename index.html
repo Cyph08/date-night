@@ -59,7 +59,7 @@
       <label>Movie title<input name="title" maxlength="120"></label>
       <label>Date and time<input type="datetime-local" name="when" required></label>
       <label>Your note to her<textarea name="note" rows="4" maxlength="600" required></textarea></label>
-      <button class="btn primary">Create the invite</button>
+      <button class="btn primary" id="createInvite" disabled>Create the invite</button><!-- enabled by app.js; until then a click would do a plain form submit and put the names in the URL -->
     </form>
   </div>
 </section>

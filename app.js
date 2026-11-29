@@ -339,6 +339,7 @@ function hostInit() {
     // Don't block the lobby on the camera permission prompt.
     mediaReady = getMedia().then(s => { myStream = s; setupCams(); return s; });
   };
+  $('#createInvite').disabled = false;
   show('setup');
 }
 // file: a File the user picked, or { url, name } for the bundled sample clip.
