@@ -25,7 +25,10 @@ addEventListener('unhandledrejection', e => { console.error(e.reason); });
 const hash = new URLSearchParams(location.hash.slice(1));
 const invite = hash.get('i') ? decodeInvite(hash.get('i')) : null;
 const isHost = !hash.get('i');
-const isPreview = hash.has('preview');
+// Her link opened in the host's own browser (testing it) is a preview too: silent, and it
+// hands the seat over the moment she arrives, so a forgotten test tab can never lock her out.
+const ownRoom = (() => { try { return JSON.parse(localStorage.getItem('dateNight'))?.room; } catch { return null; } })();
+const isPreview = hash.has('preview') || (!!invite && invite.room === ownRoom);
 const me = isHost ? 'host' : 'guest';
 let cfg = invite;
 let peer, conn, myStream, movieStream, movieUrl, mediaReady;
@@ -278,6 +281,7 @@ function onClose() {
   $('#ping').textContent = '● offline'; $('#ping').style.color = '#f37b7b';
   $('#bThem').classList.add('nocam');
   if (S.ended) return;
+  if (isPreview && !isHost) return toast('This preview tab disconnected (her real seat may have taken over). Reload it to look again.', 8000); // never fight her for the seat
   toast(`Lost ${theirName()} for a moment… reconnecting`, 4000);
   if (isHost) {
     if (!S.started) lobbyWaiting();
@@ -379,6 +383,14 @@ async function startPeer() {
   peer = new Peer('gd-' + cfg.room, { debug: 1, config: await iceConfig() });
   peer.on('open', id => log('room open', id));
   peer.on('connection', c => {
+    if (conn && conn.open && conn.metadata?.preview && !c.metadata?.preview) {
+      // She's here and a preview tab holds her seat: drop the preview and everything streaming to it.
+      log('her seat: closing the preview', conn.peer);
+      const old = conn;
+      conn = c; wire(c);
+      (peer.connections[old.peer] || []).forEach(x => x.close());
+      return;
+    }
     if (conn && conn.open) { log('rejected extra visitor', c.peer); c.on('open', () => c.close()); return; } // only two seats
     conn = c; wire(c);
   });
@@ -535,7 +547,7 @@ function guestInit() {
 }
 function connectToHost() {
   if (conn?.open || !peer?.open) return;
-  conn = peer.connect('gd-' + cfg.room, { reliable: true });
+  conn = peer.connect('gd-' + cfg.room, { reliable: true, metadata: { preview: isPreview } });
   wire(conn);
   // A connection that can't find a route never errors, it just hangs. Give it 15s, then try again.
   const mine = conn;
