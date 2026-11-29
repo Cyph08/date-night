@@ -2,6 +2,7 @@ import { encodeInvite, decodeInvite, formatTime, formatDuration, topMoments, nex
 import { FILTERS, filteredCamera } from './filters.js';
 import { mountTicket } from './ticket.js';
 import { createVelvetCurtain } from './curtain.js';
+import { readMkvTracks } from './mkvsubs.js';
 
 const $ = s => document.querySelector(s);
 const EMOJI = ['❤️', '😂', '😮', '😭', '🔥'];
@@ -311,6 +312,7 @@ function hostInit() {
     if (/^audio\//.test(file.type) || /\.(m4a|mp3|aac|opus|ogg|wav)$/i.test(file.name)) return addAudio(file);
     if (!/^video\/|\.(mkv|mp4|webm|mov|m4v)$/i.test(file.type || file.name)) return toast('That doesn\'t look like a video file');
     setMovie(file);
+    if (/.(mkv|webm)$/i.test(file.name)) loadBuiltIn(file);
     if (!f.title.value || f.title.dataset.auto) {
       f.title.value = file.name.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ')
         .replace(/\b(19|20)\d{2}\b.*$|\b(480|720|1080|2160)p\b.*$/i, '').trim() || file.name;
@@ -720,10 +722,36 @@ setInterval(() => {
 }, 150);
 
 function addAudio(file) {
-  const el = Object.assign(new Audio(URL.createObjectURL(file)), { preload: 'auto' });
-  audios.push({ name: nameOf(file), el });
+  audios.push({ name: nameOf(file), el: Object.assign(new Audio(URL.createObjectURL(file)), { preload: 'auto' }) });
   listNames(); toast(`Audio track added: ${nameOf(file)}`);
   renderMenu(); sendAudios();
+}
+// The movie's own subtitle and audio tracks, read straight out of the .mkv.
+let builtInRun = 0;
+async function loadBuiltIn(file) {
+  const run = ++builtInRun;
+  const status = t => document.querySelectorAll('.sub-names').forEach(el => (el.textContent = t));
+  try {
+    const got = await readMkvTracks(file, p => run === builtInRun && status(`Reading the movie's subtitles and languages… ${Math.round(p * 100)}%`));
+    if (run !== builtInRun) return;
+    altEl()?.pause(); audioOn = 0; movie.muted = false;
+    audios.forEach(x => x.el && URL.revokeObjectURL(x.el.src));
+    subs = got.subs; subOn = subs.length ? 0 : -1;
+    if (got.audios[0]) audios[0].name = got.audios[0].name;
+    audios.splice(1, Infinity, ...got.audios.slice(1).map(x => ({
+      name: x.blob ? x.name : `${x.name} (needs prep)`, why: x.why,
+      el: x.blob && Object.assign(new Audio(URL.createObjectURL(x.blob)), { preload: 'auto' }),
+    })));
+    listNames();
+    const found = [subs.length && `${subs.length} subtitle track${subs.length > 1 ? 's' : ''}`, audios.length > 1 && `${audios.length} languages`].filter(Boolean);
+    toast(found.length ? `Found in the movie: ${found.join(' and ')}. Right-click the movie to switch.` : 'This movie has no built-in subtitles or extra languages.', 5000);
+    if (got.skippedSubs.length) log('picture subtitles skipped', got.skippedSubs);
+    $('#ccBtn').classList.toggle('on', subOn >= 0);
+    renderMenu(); sendSubs(); sendAudios(); applyAudioTrack();
+  } catch (e) {
+    log('built-in tracks unreadable', e);
+    if (run === builtInRun) listNames();
+  }
 }
 const sendAudios = () => isHost && send({ type: 'audios', names: audios.map(a => a.name), on: audioOn });
 const altTrack = a => (a.track ||= (a.el.captureStream ? a.el.captureStream() : a.el.mozCaptureStream()).getAudioTracks()[0]);
@@ -731,6 +759,7 @@ const altEl = () => audios[audioOn]?.el;
 function pickAudio(i) {
   if (!isHost) return send({ type: 'ctl', action: 'audio', t: i });
   if (!audios[i]) return;
+  if (!audios[i].el && i) return toast(`${audios[i].why || "This track can't play here"}. Run tools/prep-movie.mjs to convert it.`, 6000);
   altEl()?.pause();
   audioOn = i;
   const a = altEl();
@@ -941,7 +970,11 @@ addEventListener('keydown', e => {
   else if (k === 'm') $('#micBtn').click();
   else if (k === 'w') $('#camBtn').click();
   else if (k === 'v' && subs.length) pickSub(cycle(subOn, subs.length)); // VLC keys
-  else if (k === 'b' && audios.length > 1) pickAudio((audioOn + 1) % audios.length);
+  else if (k === 'b' && audios.length > 1) { // next playable language
+    let i = audioOn;
+    do i = (i + 1) % audios.length; while (i && !audios[i].el && !(!isHost && !audios[i].name.endsWith('(needs prep)')));
+    pickAudio(i);
+  }
   else if (k === 'g' && subs.length) shiftSubs(-0.25);
   else if (k === 'h' && subs.length) shiftSubs(0.25);
   else if (k >= '1' && k <= '5') $('#reactbar').children[+k - 1].click();
