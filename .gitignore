@@ -3,3 +3,4 @@
 *.mp4
 *.mkv
 !sample.mp4
+.wrangler/

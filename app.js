@@ -227,7 +227,7 @@ $('#micBtn').onclick = () => { S.micOn = !S.micOn; applyMyMedia(); };
 // ---------- connection ----------
 // Relay for networks that can't reach each other directly (CGNAT, mobile data, strict routers).
 // It's the Cloudflare Worker in turn/. Empty = direct connections only.
-const TURN_URL = '';
+const TURN_URL = 'https://date-night-turn.cyph-dates.workers.dev/';
 async function iceConfig() {
   const iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
   if (TURN_URL) try {
