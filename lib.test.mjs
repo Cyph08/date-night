@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { encodeInvite, decodeInvite, formatTime, formatDuration, topMoments, nextWeek, makeIcs, hifiAudioSdp, voiceSdp } from './lib.js';
+import { encodeInvite, decodeInvite, formatTime, formatDuration, topMoments, nextWeek, makeIcs, hifiAudioSdp, voiceSdp, parseSubs } from './lib.js';
+
+assert.deepEqual(parseSubs('1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>Hello</i>\r\nthere\r\n\r\n2\r\n01:02:03,040 --> 01:02:04,000\r\n{\an8}Top'),
+  [[1.5, 3, 'Hello\nthere'], [3723.04, 3724, 'Top']]);
+assert.deepEqual(parseSubs('WEBVTT\n\n00:05.000 --> 00:06.250 align:start\n- Hi'), [[5, 6.25, '- Hi']]);
+assert.deepEqual(parseSubs('not subtitles'), []);
 
 const inv = { room: 'a'.repeat(24), host: 'Me', guest: 'You ❤', title: 'Film', when: '2026-11-29T21:00', note: 'Hi' };
 assert.deepEqual(decodeInvite(encodeInvite(inv)), inv);

@@ -96,6 +96,7 @@ export function filteredCamera(raw, size = 480) {
   out.contentHint = 'motion';
   return {
     track: out,
+    canvas: c, // draw this straight into your own bubble: no encode/decode hop, so no lag
     raw: raw.getVideoTracks()[0],
     async set(id) {
       filter = FILTERS.find(f => f.id === id) || FILTERS[0];

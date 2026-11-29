@@ -1,4 +1,4 @@
-import { encodeInvite, decodeInvite, formatTime, formatDuration, topMoments, nextWeek, makeIcs, hifiAudioSdp, voiceSdp } from './lib.js';
+import { encodeInvite, decodeInvite, formatTime, formatDuration, topMoments, nextWeek, makeIcs, hifiAudioSdp, voiceSdp, parseSubs } from './lib.js';
 import { FILTERS, filteredCamera } from './filters.js';
 import { mountTicket } from './ticket.js';
 import { createVelvetCurtain } from './curtain.js';
@@ -174,6 +174,7 @@ async function getMedia() {
 }
 function setupCams() {
   $('#camMe').srcObject = myStream;
+  if (cam?.canvas && !cam.canvas.isConnected) $('#bMe').prepend(Object.assign(cam.canvas, { className: 'self' }));
   $('#bMe .ini').textContent = (myName()[0] || '♥').toUpperCase();
   $('#bThem .ini').textContent = (theirName()[0] || '♥').toUpperCase();
   $('#bThem').classList.add('nocam');
@@ -259,6 +260,8 @@ function onOpen(c) {
   if (isHost) {
     callCam();
     if (S.started) { callMovie(); send({ type: 'start', resume: true }); }
+    if (subs.length) sendSubs();
+    if (audios.length > 1) sendAudios();
     lobbyReady();
   } else {
     $('#lobbyTitle').textContent = 'Saving your seat…';
@@ -286,7 +289,8 @@ function tune(call) {
     if (s.track?.kind !== 'video') return;
     const p = s.getParameters();
     if (!p.encodings?.length) p.encodings = [{}];
-    p.encodings[0].maxBitrate = 12_000_000; // fast Wi-Fi: let the movie use it
+    p.encodings[0].maxBitrate = 8_000_000; // sharp 1080p, and leaves upload room so the cameras don't queue behind it
+    p.encodings[0].priority = p.encodings[0].networkPriority = 'low';
     s.setParameters(p).catch(e => log('bitrate tune failed', e));
   });
   pc.addEventListener('connectionstatechange', () => pc.connectionState === 'connected' && apply());
@@ -303,6 +307,8 @@ function hostInit() {
   // The movie can be picked by click or drag & drop, here or later in the lobby.
   const pick = file => {
     if (!file) return;
+    if (/\.(srt|vtt)$/i.test(file.name)) return addSubs(file);
+    if (/^audio\//.test(file.type) || /\.(m4a|mp3|aac|opus|ogg|wav)$/i.test(file.name)) return addAudio(file);
     if (!/^video\/|\.(mkv|mp4|webm|mov|m4v)$/i.test(file.type || file.name)) return toast('That doesn\'t look like a video file');
     setMovie(file);
     if (!f.title.value || f.title.dataset.auto) {
@@ -312,10 +318,10 @@ function hostInit() {
     }
   };
   f.title.oninput = () => delete f.title.dataset.auto;
-  document.querySelectorAll('.movie-input').forEach(inp => (inp.onchange = () => { pick(inp.files[0]); inp.value = ''; }));
+  document.querySelectorAll('.movie-input').forEach(inp => (inp.onchange = () => { [...inp.files].forEach(pick); inp.value = ''; }));
   addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
   addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
-  addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); pick(e.dataTransfer.files[0]); });
+  addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); [...e.dataTransfer.files].forEach(pick); });
 
   f.onsubmit = e => {
     e.preventDefault();
@@ -383,8 +389,22 @@ async function callCam() {
   await mediaReady;
   if (!conn?.open) return;
   const call = peer.call(conn.peer, myStream, { metadata: { kind: 'cam' }, sdpTransform: voiceSdp });
+  prioritize(call);
   call.on('stream', s => { $('#camThem').srcObject = s; });
   call.on('error', e => log('cam call error', e));
+}
+// Faces and voices first: keep them smooth and real-time, drop resolution before frames.
+function prioritize(call) {
+  call.peerConnection?.addEventListener('connectionstatechange', () => {
+    if (call.peerConnection.connectionState !== 'connected') return;
+    call.peerConnection.getSenders().forEach(s => {
+      const p = s.getParameters();
+      if (!p.encodings?.length) return;
+      p.encodings.forEach(e => (e.priority = e.networkPriority = 'high'));
+      if (s.track?.kind === 'video') p.degradationPreference = 'maintain-framerate';
+      s.setParameters(p).catch(e => log('cam tune failed', e));
+    });
+  });
 }
 async function callMovie() {
   if (!movieStream) {
@@ -395,6 +415,7 @@ async function callMovie() {
   }
   const call = peer.call(conn.peer, movieStream, { metadata: { kind: 'movie' }, sdpTransform });
   tune(call);
+  movieCall = call; applyAudioTrack();
   call.on('error', e => log('movie call error', e));
 }
 function sendState() {
@@ -493,6 +514,7 @@ function onCall(call) {
     call.on('stream', s => { movie.srcObject = s; movie.play().catch(e => e.name === 'NotAllowedError' && !movie.muted && toast('Tap anywhere to turn the sound on')); });
   } else {
     call.answer(myStream, { sdpTransform: voiceSdp });
+    prioritize(call);
     call.on('stream', s => { $('#camThem').srcObject = s; });
   }
 }
@@ -541,13 +563,31 @@ function onMsg(m) {
       $('#bThem').classList.toggle('nomic', !S.themMic);
       break;
     case 'start': if (!isHost && !(S.started && !m.resume)) runStart(!!m.resume); break;
+    case 'subs': {
+      if (isHost || !Array.isArray(m.tracks) || m.tracks.length > 8) break;
+      const ok = m.tracks.every(t => typeof t?.name === 'string' && t.name.length <= 80 && Array.isArray(t.cues) && t.cues.length <= 20000 &&
+        t.cues.every(c => Array.isArray(c) && isFinite(c[0]) && isFinite(c[1]) && typeof c[2] === 'string' && c[2].length <= 400));
+      if (!ok) break;
+      subs = m.tracks;
+      subOn = Number.isInteger(m.on) && m.on < subs.length ? m.on : -1;
+      $('#ccBtn').classList.toggle('on', subOn >= 0);
+      renderMenu();
+      break;
+    }
+    case 'audios':
+      if (isHost || !Array.isArray(m.names) || m.names.length > 9 || !m.names.every(n => typeof n === 'string' && n.length <= 80)) break;
+      audios.splice(0, audios.length, ...m.names.map(name => ({ name })));
+      audioOn = Number.isInteger(m.on) && m.on < audios.length ? m.on : 0;
+      renderMenu();
+      break;
     case 'state':
       if (isHost) break;
-      S.t = +m.t || 0; S.d = +m.d || 0; S.paused = !!m.paused; S.watched = +m.w || 0;
+      S.t = +m.t || 0; S.d = +m.d || 0; S.paused = !!m.paused; S.watched = +m.w || 0; S.tAt = performance.now();
       if (m.started && !S.started) runStart(false); // missed the start message: play the opening now
       renderBar();
       break;
     case 'ctl':
+      if (isHost && m.action === 'audio') { pickAudio(+m.t); break; }
       if (isHost && ['play', 'pause', 'seek'].includes(m.action)) hostAction(m.action, +m.t, 'guest');
       break;
     case 'act':
@@ -630,20 +670,174 @@ $('#fsBtn').onclick = () => (document.fullscreenElement ? document.exitFullscree
 document.addEventListener('fullscreenchange', () => ($('#fsBtn i').className = document.fullscreenElement ? 'ph ph-corners-in' : 'ph ph-corners-out'));
 $('#vol').addEventListener('input', e => ($('.vol-ic').className = `ph ${+e.target.value ? 'ph-speaker-high' : 'ph-speaker-x'} vol-ic`));
 // Fill: crop the black bars away so the picture covers the whole screen.
-$('#fitBtn').onclick = () => $('#fitBtn').classList.toggle('on', movie.classList.toggle('cover'));
+$('#fitBtn').onclick = () => pickPicture(picture === 'fit' ? 'cover' : 'fit');
 $('#endBtn').onclick = () => { if (confirm('End our date and open the memory card?')) endDate(false); };
 
+// ---------- player menu (VLC-style): subtitles, audio track, picture ----------
+// Browsers can't read the subtitle or audio tracks inside a movie file, so they come in as
+// separate files: .srt/.vtt subtitles and .m4a/.mp3 audio (tools/prep-movie.mjs pulls them
+// out of an .mkv). Subtitles: the host sends the cues once; each side draws them against
+// the movie clock with its own track and delay. Audio: one shared choice, since she hears
+// the host's stream; switching swaps the audio track inside the WebRTC call.
+let subs = [], subOn = -1, subDelay = 0;
+const audios = [{ name: 'Original' }];
+let audioOn = 0, movieCall = null;
+const nameOf = f => f.name.replace(/\.[^.]+$/, '').slice(-80);
+function listNames() {
+  const parts = [];
+  if (subs.length) parts.push('Subtitles: ' + subs.map(s => s.name).join(', '));
+  if (audios.length > 1) parts.push('Audio: ' + audios.slice(1).map(a => a.name).join(', '));
+  document.querySelectorAll('.sub-names').forEach(el => (el.textContent = parts.join(' · ') || 'Subtitles and audio tracks: drop them here too'));
+}
+
+async function addSubs(file) {
+  const cues = parseSubs(await file.text());
+  if (!cues.length) return toast(`No subtitles found in ${file.name}`);
+  subs.push({ name: nameOf(file), cues });
+  subOn = subs.length - 1;
+  listNames(); toast(`Subtitles added: ${subs[subOn].name}`);
+  renderMenu(); sendSubs();
+}
+const sendSubs = () => send({ type: 'subs', tracks: subs, on: subOn });
+function pickSub(i) {
+  subOn = i; $('#subs').textContent = '';
+  $('#ccBtn').classList.toggle('on', i >= 0);
+  toast(i < 0 ? 'Subtitles off' : `Subtitles: ${subs[i].name}`, 1200);
+  renderMenu();
+}
+function shiftSubs(d) {
+  subDelay = d ? Math.round((subDelay + d) * 100) / 100 : 0;
+  toast(`Subtitle delay ${subDelay > 0 ? '+' : ''}${subDelay.toFixed(2)}s`, 1200);
+  renderMenu();
+}
+// The guest's clock: last state from the host, run forward while playing.
+const movieClock = () => isHost ? movie.currentTime : S.t + (S.paused || !S.tAt ? 0 : (performance.now() - S.tAt) / 1000);
+setInterval(() => {
+  const cues = subs[subOn]?.cues;
+  const t = movieClock() - subDelay;
+  const text = cues?.find(c => c[0] <= t && t < c[1])?.[2] || ''; // ponytail: linear scan, ~2k cues at 7 Hz is nothing
+  if ($('#subs').textContent !== text) $('#subs').textContent = text;
+}, 150);
+
+function addAudio(file) {
+  const el = Object.assign(new Audio(URL.createObjectURL(file)), { preload: 'auto' });
+  audios.push({ name: nameOf(file), el });
+  listNames(); toast(`Audio track added: ${nameOf(file)}`);
+  renderMenu(); sendAudios();
+}
+const sendAudios = () => isHost && send({ type: 'audios', names: audios.map(a => a.name), on: audioOn });
+const altTrack = a => (a.track ||= (a.el.captureStream ? a.el.captureStream() : a.el.mozCaptureStream()).getAudioTracks()[0]);
+const altEl = () => audios[audioOn]?.el;
+function pickAudio(i) {
+  if (!isHost) return send({ type: 'ctl', action: 'audio', t: i });
+  if (!audios[i]) return;
+  altEl()?.pause();
+  audioOn = i;
+  const a = altEl();
+  movie.muted = !!a;
+  if (a) { a.volume = movie.volume; a.currentTime = movie.currentTime; if (!movie.paused) a.play().catch(() => {}); }
+  applyAudioTrack();
+  toast(`Audio: ${audios[i].name}`, 1200);
+  renderMenu(); sendAudios();
+}
+// Point the movie call's audio at the chosen track.
+async function applyAudioTrack() {
+  const sender = movieCall?.peerConnection?.getSenders().find(s => s.track?.kind === 'audio');
+  if (!sender || !movieStream) return;
+  const a = audios[audioOn];
+  if (a.el && !a.el.currentSrc) await new Promise(r => a.el.addEventListener('loadedmetadata', r, { once: true }));
+  const track = a.el ? altTrack(a) : movieStream.getAudioTracks()[0];
+  if (track && sender.track !== track) sender.replaceTrack(track).catch(e => log('audio switch failed', e));
+}
+// Keep the separate audio file glued to the picture.
+['play', 'pause', 'seeked', 'ratechange'].forEach(ev => movie.addEventListener(ev, () => {
+  const a = altEl(); if (!a) return;
+  a.playbackRate = movie.playbackRate; a.currentTime = movie.currentTime;
+  movie.paused ? a.pause() : a.play().catch(() => {});
+}));
+setInterval(() => { const a = altEl(); if (a && !movie.paused && Math.abs(a.currentTime - movie.currentTime) > 0.25) a.currentTime = movie.currentTime; }, 1000);
+$('#vol').addEventListener('input', e => { const a = altEl(); if (a) a.volume = +e.target.value; });
+
+const PICTURE = [['fit', 'Fit the whole picture'], ['cover', 'Fill the screen (crop)'], ['fill', 'Stretch to the screen']];
+let picture = 'fit';
+function pickPicture(p) {
+  picture = p;
+  movie.classList.toggle('cover', p === 'cover'); movie.classList.toggle('stretch', p === 'fill');
+  $('#fitBtn').classList.toggle('on', p !== 'fit');
+  renderMenu();
+}
+const cycle = (i, n) => (i + 2) % (n + 1) - 1; // -1 (off), 0 .. n-1, then back to off
+
+function renderMenu() {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const item = (label, checked, fn, kbd) => {
+    const b = el('button', { type: 'button', onclick: fn });
+    b.setAttribute('role', checked == null ? 'menuitem' : 'menuitemradio');
+    if (checked != null) b.setAttribute('aria-checked', checked);
+    b.append(el('span', { textContent: label }));
+    if (kbd) b.append(el('kbd', { textContent: kbd }));
+    return b;
+  };
+  const fileItem = (label, accept, fn) => {
+    const l = el('label', { className: 'pm-add', textContent: label });
+    const inp = el('input', { type: 'file', accept, hidden: true, multiple: true });
+    inp.onchange = () => [...inp.files].forEach(fn);
+    l.append(inp);
+    return l;
+  };
+  const sec = (title, ...kids) => {
+    const d = el('div', { className: 'pm-sec' });
+    if (title) d.append(el('h4', { textContent: title }));
+    d.append(...kids.filter(Boolean));
+    return d;
+  };
+  const delay = `${subDelay > 0 ? '+' : ''}${subDelay.toFixed(2)}s`;
+  $('#pmenu').replaceChildren(
+    sec('', item(S.paused ? 'Play' : 'Pause', null, togglePlay, 'Space'),
+      item(document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', null, () => $('#fsBtn').click(), 'F')),
+    sec('Subtitles', item('Off', subOn < 0, () => pickSub(-1)), ...subs.map((s, i) => item(s.name, subOn === i, () => pickSub(i), i === 0 ? 'V' : '')),
+      subs.length && item(`Show earlier (${delay})`, null, () => shiftSubs(-0.25), 'G'),
+      subs.length && item('Show later', null, () => shiftSubs(0.25), 'H'),
+      isHost ? fileItem('Add subtitle file…', '.srt,.vtt', addSubs) : !subs.length && el('p', { textContent: `${cfg.host} can add subtitles.` })),
+    sec('Audio track', ...audios.map((a, i) => item(a.name, audioOn === i, () => pickAudio(i), i === 0 ? 'B' : '')),
+      isHost && fileItem('Add audio track…', 'audio/*,.m4a,.mp3,.aac,.opus,.ogg,.wav', addAudio)),
+    sec('Picture', ...PICTURE.map(([p, label]) => item(label, picture === p, () => pickPicture(p)))),
+  );
+}
+function openMenu(x, y) {
+  renderMenu();
+  const m = $('#pmenu');
+  m.hidden = false;
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+}
+$('#theater').addEventListener('contextmenu', e => {
+  if (e.target.closest('#dock, input, textarea')) return;
+  e.preventDefault();
+  openMenu(e.clientX, e.clientY);
+});
+$('#ccBtn').onclick = () => {
+  if (!$('#pmenu').hidden) return ($('#pmenu').hidden = true);
+  const r = $('#ccBtn').getBoundingClientRect();
+  openMenu(r.left, 0); // clamps to the screen; then lift it above the button
+  const m = $('#pmenu');
+  m.style.top = Math.max(8, r.top - m.offsetHeight - 12) + 'px';
+};
+addEventListener('pointerdown', e => { if (!e.target.closest('#pmenu, #ccBtn')) $('#pmenu').hidden = true; });
+$('#pmenu').addEventListener('click', e => { if (e.target.closest('button')) $('#pmenu').hidden = true; });
+
 let sleepTimer;
-// VLC-style: 2.5s without moving the mouse and every control fades, leaving only the movie.
+// VLC-style: 2.5s without moving the mouse and the player controls fade. Cameras and chat stay.
 // Floating messages and reactions still appear, so you never miss one.
 let overUi = false;
 function wake(e) {
-  if (e?.target?.closest) overUi = !!e.target.closest('#bar, #dock, #cams');
+  if (e?.target?.closest) overUi = !!e.target.closest('#bar, #dock, #cams, #pmenu');
   document.body.classList.remove('idle');
   clearTimeout(sleepTimer);
   sleepTimer = setTimeout(() => {
     if (document.body.dataset.screen !== 'theater') return;
-    if (overUi || document.activeElement === $('#chatIn') || !$('#chat').hidden || !$('#fxPick').hidden) return wake();
+    if (overUi || document.activeElement === $('#chatIn') || !$('#pmenu').hidden || !$('#fxPick').hidden) return wake();
     document.body.classList.add('idle');
   }, 2500);
 }
@@ -745,7 +939,11 @@ addEventListener('keydown', e => {
   else if (k === 'f') $('#fsBtn').click();
   else if (k === 'c') $('#chatBtn').click();
   else if (k === 'm') $('#micBtn').click();
-  else if (k === 'v') $('#camBtn').click();
+  else if (k === 'w') $('#camBtn').click();
+  else if (k === 'v' && subs.length) pickSub(cycle(subOn, subs.length)); // VLC keys
+  else if (k === 'b' && audios.length > 1) pickAudio((audioOn + 1) % audios.length);
+  else if (k === 'g' && subs.length) shiftSubs(-0.25);
+  else if (k === 'h' && subs.length) shiftSubs(0.25);
   else if (k >= '1' && k <= '5') $('#reactbar').children[+k - 1].click();
 });
 

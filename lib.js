@@ -77,3 +77,22 @@ function opusSdp(sdp, params) {
 export const hifiAudioSdp = sdp => opusSdp(sdp, { stereo: 1, 'sprop-stereo': 1, maxaveragebitrate: 510000 });
 // Voice: clearer mono (64 kbps), packet-loss recovery on, no "discontinuous" gaps that sound choppy.
 export const voiceSdp = sdp => opusSdp(sdp, { useinbandfec: 1, usedtx: 0, stereo: 0, maxaveragebitrate: 64000 });
+
+// SRT or WebVTT text -> [[start, end, text], ...] in seconds, sorted. Tags like <i> and {\an8} are dropped.
+export function parseSubs(src) {
+  const sec = s => {
+    const m = String(s).match(/(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/);
+    return m ? (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3] + +m[4].padEnd(3, '0') / 1000 : NaN;
+  };
+  const cues = [];
+  for (const block of String(src).replace(/\r/g, '').split(/\n{2,}/)) {
+    const lines = block.split('\n');
+    const i = lines.findIndex(l => l.includes('-->'));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split('-->');
+    const text = lines.slice(i + 1).join('\n').replace(/<[^>]*>|\{[^}]*\}/g, '').trim();
+    const s = sec(a), e = sec(b);
+    if (isFinite(s) && isFinite(e) && text) cues.push([s, e, text.slice(0, 400)]);
+  }
+  return cues.sort((x, y) => x[0] - y[0]).slice(0, 20000);
+}

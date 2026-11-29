@@ -37,10 +37,10 @@
       <div class="field">
         <span class="label">The movie</span>
         <label class="drop">
-          <input type="file" class="movie-input" accept="video/*,.mkv,.mp4,.webm,.mov,.m4v" aria-label="Choose the movie file">
+          <input type="file" class="movie-input" multiple accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.m4v,.srt,.vtt,.m4a,.mp3,.aac,.opus" aria-label="Choose the movie file, and subtitle files if you have them">
           <i class="ph ph-film-slate"></i>
           <span class="movie-name">Choose a file or drop it here</span>
-          <small>You can also do this later, in the lobby.</small>
+          <small>Add .srt subtitle files with it if you have them. You can also do this later, in the lobby.</small>
         </label>
       </div>
       <label>Movie title<input name="title" maxlength="120"></label>
@@ -96,9 +96,9 @@
     </div>
     <div id="hostTools" class="hosttools" hidden>
       <label class="drop small">
-        <input type="file" class="movie-input" accept="video/*,.mkv,.mp4,.webm,.mov,.m4v" aria-label="Choose the movie file">
+        <input type="file" class="movie-input" multiple accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.m4v,.srt,.vtt,.m4a,.mp3,.aac,.opus" aria-label="Choose the movie file, and subtitle files if you have them">
         <i class="ph ph-film-slate"></i>
-        <span class="movie-name">Choose the movie, or drop it here</span>
+        <span class="movie-name">Choose the movie, or drop it here</span><small class="sub-names">Subtitles and audio tracks: drop them here too</small>
       </label>
       <div class="hostlinks">
         <button class="btn ghost small" id="useSample"><i class="ph ph-film-strip"></i>Use the sample clip</button>
@@ -113,6 +113,8 @@
 <!-- Both: the movie -->
 <section id="theater" class="screen">
   <video id="movie" playsinline></video>
+  <div id="subs" aria-hidden="true"></div>
+  <div id="pmenu" class="glass" role="menu" aria-label="Player menu" hidden></div>
   <div id="bar" class="glass">
     <button class="ib" id="playBtn" aria-label="Play or pause"><i class="ph ph-play"></i></button>
     <span id="tCur">0:00</span>
@@ -122,8 +124,9 @@
     <input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Volume">
     <span class="sep" aria-hidden="true"></span>
     <button class="ib" id="micBtn" aria-label="Microphone" title="Mic (M)"><i class="ph ph-microphone"></i></button>
-    <button class="ib" id="camBtn" aria-label="Camera" title="Camera (V)"><i class="ph ph-video-camera"></i></button>
+    <button class="ib" id="camBtn" aria-label="Camera" title="Camera (W)"><i class="ph ph-video-camera"></i></button>
     <button class="ib" id="chatBtn" aria-label="Chat history" title="Chat (C)"><i class="ph ph-chats-circle"></i></button>
+    <button class="ib" id="ccBtn" aria-label="Subtitles, audio track and picture" title="Subtitles, audio and picture (or right-click the movie)" aria-haspopup="menu"><i class="ph ph-closed-captioning"></i></button>
     <button class="ib" id="fitBtn" aria-label="Fill the screen" title="Fill screen"><i class="ph ph-arrows-out-simple"></i></button>
     <button class="ib" id="fsBtn" aria-label="Fullscreen" title="Fullscreen (F)"><i class="ph ph-corners-out"></i></button>
     <button class="ib" id="endBtn" aria-label="End our date" title="End our date"><i class="ph ph-moon-stars"></i></button>
