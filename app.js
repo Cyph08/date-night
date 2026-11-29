@@ -108,7 +108,7 @@ const Music = (() => {
     }
   }
   function start() {
-    if (on) return;
+    if (on || (S.started && !S.ended)) return; // never over the movie, whatever asks for it
     if (!ctx) {
       ctx = new AudioContext();
       master = ctx.createGain(); master.gain.value = 0;
@@ -130,6 +130,8 @@ const Music = (() => {
   function stop(fade = 2.5) {
     if (!on) return;
     on = false;
+    clearInterval(timer); // no new notes from this moment
+    master.gain.cancelScheduledValues(ctx.currentTime);
     master.gain.setTargetAtTime(0, ctx.currentTime, fade / 4);
     setTimeout(() => { if (!on) { clearInterval(timer); ctx.suspend(); } }, fade * 1000);
     $('#musicToggle span').textContent = 'Music off';
@@ -664,7 +666,7 @@ addEventListener('beforeunload', e => { if (S.started && !S.ended) { e.preventDe
 async function runStart(resume) {
   S.started = true;
   markSeat();
-  Music.stop(2);
+  Music.stop(1); // the piano fades out as the curtains come in
   keepAwake();
   show('theater');
   $('#dock').hidden = false;
