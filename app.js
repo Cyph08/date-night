@@ -470,6 +470,7 @@ function guestInit() {
   $('#takeSeat').onclick = async () => {
     $('#takeSeat').disabled = true;
     goFullscreen(); // her click is the gesture browsers need; it stays fullscreen through the curtains
+    soundPath(); // same gesture unlocks the movie sound
     myStream = await getMedia();
     if (isPreview) {
       // Same laptop as the host: two open mics + two speakers feed back into each other
@@ -513,7 +514,8 @@ function onCall(call) {
   if (call.peer !== 'gd-' + cfg.room) return call.close(); // only accept streams from the host
   if (call.metadata?.kind === 'movie') {
     call.answer(undefined, { sdpTransform });
-    call.on('stream', s => { movie.srcObject = s; movie.play().catch(e => e.name === 'NotAllowedError' && !movie.muted && toast('Tap anywhere to turn the sound on')); });
+    movieCall = call;
+    call.on('stream', s => { movie.srcObject = s; routeMovieSound(s); movie.play().catch(e => e.name === 'NotAllowedError' && !movie.muted && toast('Tap anywhere to turn the sound on')); });
   } else {
     call.answer(myStream, { sdpTransform: voiceSdp });
     prioritize(call);
@@ -667,7 +669,7 @@ function togglePlay() {
 }
 $('#playBtn').onclick = togglePlay;
 // ponytail: per spec, host volume doesn't change what she hears (captureStream ignores element volume)
-$('#vol').oninput = e => (movie.volume = +e.target.value);
+$('#vol').oninput = e => { movie.volume = +e.target.value; if (soundGain && !isPreview) soundGain.gain.value = +e.target.value; };
 $('#fsBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : goFullscreen());
 document.addEventListener('fullscreenchange', () => ($('#fsBtn i').className = document.fullscreenElement ? 'ph ph-corners-in' : 'ph ph-corners-out'));
 $('#vol').addEventListener('input', e => ($('.vol-ic').className = `ph ${+e.target.value ? 'ph-speaker-high' : 'ph-speaker-x'} vol-ic`));
@@ -830,6 +832,9 @@ function renderMenu() {
       isHost ? fileItem('Add subtitle file…', '.srt,.vtt', addSubs) : !subs.length && el('p', { textContent: `${cfg.host} can add subtitles.` })),
     sec('Audio track', ...audios.map((a, i) => item(a.name, audioOn === i, () => pickAudio(i), i === 0 ? 'B' : '')),
       isHost && fileItem('Add audio track…', 'audio/*,.m4a,.mp3,.aac,.opus,.ogg,.wav', addAudio)),
+    isHost || !soundDelay ? '' : sec('Sound sync', el('p', { textContent: `Sound is held back ${Math.round(autoDelay + userDelay)} ms to match the picture (auto ${Math.round(autoDelay)}, you ${userDelay > 0 ? '+' : ''}${userDelay}).` }),
+      item('Sound earlier', null, () => nudgeSound(-50), 'J'), item('Sound later', null, () => nudgeSound(50), 'K'),
+      userDelay ? item('Reset my adjustment', null, () => nudgeSound(0)) : null),
     sec('Picture', ...PICTURE.map(([p, label]) => item(label, picture === p, () => pickPicture(p)))),
   );
 }
@@ -855,6 +860,57 @@ $('#ccBtn').onclick = () => {
 };
 addEventListener('pointerdown', e => { if (!e.target.closest('#pmenu, #ccBtn')) $('#pmenu').hidden = true; });
 $('#pmenu').addEventListener('click', e => { if (e.target.closest('button')) $('#pmenu').hidden = true; });
+
+// ---------- her movie sound, held back to match the picture ----------
+// Over the internet the picture takes longer than the sound (bigger frames, decoding), and the
+// browser's own lip-sync doesn't always catch up, so she'd hear lines before the lips move.
+// Her sound goes through a delay line: an automatic amount measured from the connection stats,
+// plus her own J/K nudge (like VLC's audio delay), remembered for next time.
+let soundCtx, soundDelay, soundGain, autoDelay = 0, userDelay = 0;
+try { userDelay = +localStorage.getItem('dateNightSoundDelay') || 0; } catch {}
+function soundPath() {
+  try {
+    soundCtx = new AudioContext();
+    soundDelay = soundCtx.createDelay(5);
+    soundGain = soundCtx.createGain();
+    soundDelay.connect(soundGain).connect(soundCtx.destination);
+  } catch (e) { log('no Web Audio, playing sound directly', e); soundCtx = null; }
+}
+const routed = new WeakSet();
+function routeMovieSound(stream) {
+  if (!soundCtx || !stream.getAudioTracks().length || routed.has(stream)) return; // 'stream' can fire once per track
+  routed.add(stream);
+  soundCtx.createMediaStreamSource(stream).connect(soundDelay);
+  movie.muted = true; // the sound now comes out of the delay line instead
+  soundGain.gain.value = isPreview ? 0 : +$('#vol').value;
+  applySoundDelay();
+}
+const applySoundDelay = () => soundDelay?.delayTime.setTargetAtTime(Math.min(4.5, Math.max(0, (autoDelay + userDelay) / 1000)), soundCtx.currentTime, 0.4);
+function nudgeSound(ms) {
+  userDelay = ms ? userDelay + ms : 0;
+  try { localStorage.setItem('dateNightSoundDelay', userDelay); } catch {}
+  applySoundDelay();
+  toast(`Sound ${userDelay > 0 ? 'later' : userDelay < 0 ? 'earlier' : 'back to auto'} ${userDelay ? `(${userDelay > 0 ? '+' : ''}${userDelay} ms)` : ''}`, 1400);
+  renderMenu();
+}
+addEventListener('pointerdown', () => soundCtx?.state === 'suspended' && soundCtx.resume());
+let lastStats = null;
+setInterval(async () => {
+  const pc = movieCall?.peerConnection;
+  if (isHost || !pc || !soundDelay) return;
+  const now = {};
+  (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') now[s.kind] = { ...s }; });
+  const [a, v, la, lv] = [now.audio, now.video, lastStats?.audio, lastStats?.video];
+  lastStats = now;
+  if (!a || !v || !la || !lv) return;
+  const per = (x, y, sum, count) => (x[sum] - y[sum]) / Math.max(1, x[count] - y[count]);
+  // picture: jitter buffer + decode + about one frame to reach the screen; sound: its jitter buffer
+  const videoMs = 1000 * (per(v, lv, 'jitterBufferDelay', 'jitterBufferEmittedCount') + per(v, lv, 'totalDecodeTime', 'framesDecoded')) + 20;
+  const audioMs = 1000 * per(a, la, 'jitterBufferDelay', 'jitterBufferEmittedCount');
+  if (!isFinite(videoMs) || !isFinite(audioMs) || v.framesDecoded === lv.framesDecoded) return;
+  autoDelay = autoDelay * 0.7 + Math.max(0, videoMs - audioMs) * 0.3;
+  applySoundDelay();
+}, 2000);
 
 let sleepTimer;
 // VLC-style: 2.5s without moving the mouse and the player controls fade. Cameras and chat stay.
@@ -977,6 +1033,8 @@ addEventListener('keydown', e => {
   }
   else if (k === 'g' && subs.length) shiftSubs(-0.25);
   else if (k === 'h' && subs.length) shiftSubs(0.25);
+  else if (k === 'j' && !isHost) nudgeSound(-50);
+  else if (k === 'k' && !isHost) nudgeSound(50);
   else if (k >= '1' && k <= '5') $('#reactbar').children[+k - 1].click();
 });
 
