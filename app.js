@@ -364,6 +364,8 @@ function setMovie(file) {
 let resumeAt = 0;
 const readJson = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const writeJson = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const markSeat = () => !isHost && S.started && !S.ended && writeJson('dateNightSeat', { room: cfg.room, at: Date.now() });
+setInterval(markSeat, 60e3);
 setInterval(() => {
   if (isHost && S.started && !S.ended && movie.duration && $('.movie-name')?.textContent)
     writeJson('dateNightPos', { file: $('.movie-name').textContent, t: movie.currentTime, at: Date.now() });
@@ -519,10 +521,11 @@ function guestInit() {
         setTimeout(connectToHost, 3000);
       }
     });
-    writeJson('dateNightSeat', cfg.room);
   };
-  // Refreshed or reopened mid-date? Skip the envelope and letter, straight back to the seat.
-  if (readJson('dateNightSeat') === cfg.room) {
+  // Refreshed mid-movie? Skip the envelope and letter, straight back to the seat. Only while a
+  // movie is actually on (marked every minute in the theater), so a fresh open always gets the letter.
+  const seat = readJson('dateNightSeat');
+  if (seat?.room === cfg.room && Date.now() - seat.at < 15 * 60e3) {
     $('#takeSeat').textContent = 'Back to my seat';
     return show('ticket');
   }
@@ -660,6 +663,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 addEventListener('beforeunload', e => { if (S.started && !S.ended) { e.preventDefault(); e.returnValue = ''; } });
 async function runStart(resume) {
   S.started = true;
+  markSeat();
   Music.stop(2);
   keepAwake();
   show('theater');
@@ -1109,6 +1113,7 @@ function endDate(fromRemote) {
   if (S.ended) return;
   S.ended = true;
   writeJson('dateNightPos', null);
+  writeJson('dateNightSeat', null);
   if (!fromRemote) send({ type: 'end' });
   if (isHost) movie.pause();
   S.snaps.me = snap($('#camMe'), S.camOn);
