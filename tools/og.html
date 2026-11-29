@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- Source of og.png, the picture WhatsApp / iMessage show when the invite link is sent.
+     Regenerate: open at 1200x630 and screenshot (see the session log). No names here: the repo is public. -->
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500;1,600&family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --foil: linear-gradient(115deg, #f6dccd 0%, #e2a690 38%, #f3cfbf 52%, #b97a6c 100%); --rose: #e7b3a0; }
+  html, body { margin: 0; }
+  body {
+    width: 1200px; height: 630px; overflow: hidden; position: relative; font-family: Geist, sans-serif; color: #f4ebe6;
+    background:
+      radial-gradient(ellipse 520px 380px at 78% 52%, rgba(201, 90, 110, .32), transparent 70%),
+      radial-gradient(ellipse 600px 400px at 10% 0%, rgba(231, 179, 160, .16), transparent 70%),
+      radial-gradient(ellipse 500px 300px at 30% 110%, rgba(122, 42, 61, .45), transparent 70%),
+      #0c0a12;
+  }
+  .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #f6dccd; opacity: .5; box-shadow: 0 0 6px #f6dccd; }
+  .copy { position: absolute; left: 84px; top: 118px; width: 560px; }
+  .kicker { font-size: 18px; letter-spacing: .42em; text-transform: uppercase; color: var(--rose); margin: 0 0 26px; }
+  h1 { margin: 0; font: italic 600 112px/1.02 'Cormorant Garamond', serif; padding-bottom: 10px;
+       background: var(--foil); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h2 { margin: 4px 0 0; font: italic 500 54px/1.1 'Cormorant Garamond', serif; color: #f4e2d8; }
+  .tap { margin-top: 46px; display: inline-flex; align-items: center; gap: 14px; padding: 16px 30px; border-radius: 999px;
+         background: var(--rose); color: #2a121c; font-size: 22px; font-weight: 500; letter-spacing: .02em; }
+  .ticket {
+    position: absolute; right: 92px; top: 120px; width: 380px; height: 390px; rotate: 6deg; border-radius: 22px;
+    background: linear-gradient(160deg, #a8435e, #6d1f36 60%, #4a1426);
+    box-shadow: 0 40px 80px -20px rgba(0,0,0,.8), inset 0 0 0 1.5px rgba(246, 220, 205, .35);
+    -webkit-mask: radial-gradient(circle 22px at 0 306px, transparent 98%, #000) , radial-gradient(circle 22px at 100% 306px, transparent 98%, #000);
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
+  .ticket .in { position: absolute; inset: 0; padding: 40px 38px; }
+  .ticket .lbl { font-size: 15px; letter-spacing: .34em; text-transform: uppercase; color: #f3cfbf; opacity: .85; }
+  .ticket .big { margin-top: 20px; font: italic 600 76px/1 'Cormorant Garamond', serif;
+                 background: var(--foil); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .ticket .seats { margin-top: 18px; font-size: 18px; letter-spacing: .2em; text-transform: uppercase; color: #f4e2d8; }
+  .ticket .perf { position: absolute; left: 30px; right: 30px; top: 305px; border-top: 2px dashed rgba(246, 220, 205, .4); }
+  .ticket .stub { position: absolute; left: 38px; right: 38px; bottom: 34px; display: flex; justify-content: space-between; align-items: center;
+                  font-size: 16px; letter-spacing: .3em; text-transform: uppercase; color: #f3cfbf; }
+  .heart { font-size: 26px; color: #f6dccd; letter-spacing: 0; }
+</style></head>
+<body>
+  <div class="stars">
+    <i style="left:120px;top:60px"></i><i style="left:430px;top:40px;opacity:.3"></i><i style="left:700px;top:80px"></i>
+    <i style="left:980px;top:50px;opacity:.35"></i><i style="left:1130px;top:140px"></i><i style="left:60px;top:560px;opacity:.3"></i>
+    <i style="left:560px;top:590px"></i><i style="left:1100px;top:575px;opacity:.4"></i><i style="left:760px;top:540px;opacity:.25"></i>
+  </div>
+  <div class="copy">
+    <p class="kicker">Admit one</p>
+    <h1>You&rsquo;re invited</h1>
+    <h2>to a date night, just us two</h2>
+    <div class="tap">Tap to open your invitation</div>
+  </div>
+  <div class="ticket"><div class="in">
+    <div class="lbl">Tonight's feature</div>
+    <div class="big">Date<br>Night</div>
+    <div class="seats">Seats A1 + A2</div>
+    <div class="perf"></div>
+    <div class="stub"><span>Admit one</span><span class="heart">&#9829;</span></div>
+  </div></div>
+</body></html>

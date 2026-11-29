@@ -349,8 +349,24 @@ function setMovie(file) {
   movieStream = null;
   movie.onerror = () => toast(file.url ? 'The sample clip is missing.' : 'This browser can\'t play that file. Try an .mp4 (H.264) in Chrome or Edge.', 6000);
   document.querySelectorAll('.movie-name').forEach(el => (el.textContent = file.name));
-  movie.addEventListener('loadedmetadata', () => conn?.open && lobbyReady(), { once: true });
+  resumeAt = 0;
+  movie.addEventListener('loadedmetadata', () => {
+    // Same movie as before a refresh or crash? Pick up where we were.
+    const saved = readJson('dateNightPos');
+    if (saved?.file === file.name && saved.t > 20 && saved.t < movie.duration - 60 && Date.now() - saved.at < 12 * 3600e3) {
+      resumeAt = movie.currentTime = saved.t;
+      toast(`Picking up where you left off (${formatTime(saved.t)})`, 5000);
+    }
+    if (conn?.open) lobbyReady();
+  }, { once: true });
 }
+let resumeAt = 0;
+const readJson = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const writeJson = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+setInterval(() => {
+  if (isHost && S.started && !S.ended && movie.duration && $('.movie-name')?.textContent)
+    writeJson('dateNightPos', { file: $('.movie-name').textContent, t: movie.currentTime, at: Date.now() });
+}, 5000);
 // No movie to hand yet? A 2-minute clip with a running timer, so you can check both screens stay in sync.
 $('#useSample').onclick = () => { setMovie({ url: 'sample.mp4', name: 'Sample clip (2 min)' }); toast('Sample clip loaded'); };
 $('#previewHer').onclick = () => window.open($('#inviteLink').value + '&preview=1', 'herSide', `popup,width=${Math.round(screen.availWidth / 2)},height=${Math.round(screen.availHeight * .8)},left=${Math.round(screen.availWidth / 2)},top=40`);
@@ -379,13 +395,21 @@ function lobbyReady() {
   $('#lobbyText').textContent = has ? 'Say hi, then start the movie when you\'re both ready.' : 'Say hi! Pick the movie file below to start.';
   $('#startDate').hidden = false;
   $('#startDate').disabled = !has;
+  $('#startDate').textContent = resumeAt ? `Resume the movie at ${formatTime(resumeAt)}` : 'Start the movie';
 }
 const goFullscreen = () => document.fullscreenElement || document.documentElement.requestFullscreen?.().catch(() => {});
+// The invite goes out as a short message + the link; WhatsApp and iMessage turn the link into
+// the ticket card (og.png), and tapping it opens straight into her envelope.
+const inviteText = () => `${cfg.guest}, you’re invited to a date night 💌
+Tap to open your invitation:`;
 $('#copyLink').onclick = async () => {
-  try { await navigator.clipboard.writeText($('#inviteLink').value); toast('Link copied. Send it to her.'); }
+  try { await navigator.clipboard.writeText(inviteText() + '\n' + $('#inviteLink').value); toast('Invitation copied. Paste it in your chat with her.'); }
   catch { $('#inviteLink').select(); toast('Press Ctrl+C to copy'); }
 };
-$('#startDate').onclick = () => { goFullscreen(); send({ type: 'start' }); runStart(false); };
+$('#shareInvite').hidden = !navigator.share;
+$('#shareInvite').onclick = () => navigator.share({ title: 'You’re invited', text: inviteText(), url: $('#inviteLink').value })
+  .catch(e => e.name !== 'AbortError' && $('#copyLink').click());
+$('#startDate').onclick = () => { goFullscreen(); send({ type: 'start', resume: !!resumeAt }); runStart(!!resumeAt); };
 
 async function callCam() {
   await mediaReady;
@@ -494,7 +518,13 @@ function guestInit() {
         setTimeout(connectToHost, 3000);
       }
     });
+    writeJson('dateNightSeat', cfg.room);
   };
+  // Refreshed or reopened mid-date? Skip the envelope and letter, straight back to the seat.
+  if (readJson('dateNightSeat') === cfg.room) {
+    $('#takeSeat').textContent = 'Back to my seat';
+    return show('ticket');
+  }
   show('envelope');
 }
 function connectToHost() {
@@ -622,9 +652,15 @@ function onMsg(m) {
 // ---------- the movie ----------
 let curtain;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// No screen sleep mid-movie (the lock drops when the tab is hidden, so take it again on return).
+const keepAwake = () => navigator.wakeLock?.request('screen').catch(e => log('wake lock', e.name));
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && S.started && !S.ended && keepAwake());
+// An accidental Ctrl+W or back-swipe mid-movie asks first.
+addEventListener('beforeunload', e => { if (S.started && !S.ended) { e.preventDefault(); e.returnValue = ''; } });
 async function runStart(resume) {
   S.started = true;
   Music.stop(2);
+  keepAwake();
   show('theater');
   $('#dock').hidden = false;
   const playNow = async () => {
@@ -874,7 +910,28 @@ function soundPath() {
     soundDelay = soundCtx.createDelay(5);
     soundGain = soundCtx.createGain();
     soundDelay.connect(soundGain).connect(soundCtx.destination);
+    soundMeter = soundCtx.createAnalyser();
+    soundDelay.connect(soundMeter);
   } catch (e) { log('no Web Audio, playing sound directly', e); soundCtx = null; }
+}
+let soundMeter, silentChecks = 0, tapToasted = false;
+// Safety net: the connection carries sound but nothing comes out of the delay line
+// (a browser quirk we couldn't test, e.g. on her Mac). Give up the sync and play it directly.
+function soundStillFlowing(a) {
+  if (soundCtx.state === 'suspended') {
+    if (!tapToasted) { tapToasted = true; toast('Tap anywhere to turn the sound on', 6000); }
+    return true;
+  }
+  if (!((a.audioLevel || 0) > 0.02)) return true; // quiet scene or paused: nothing to judge
+  const buf = new Float32Array(soundMeter.fftSize);
+  soundMeter.getFloatTimeDomainData(buf);
+  silentChecks = buf.some(x => Math.abs(x) > 0.0005) ? 0 : silentChecks + 1;
+  if (silentChecks < 2) return true;
+  log('delay line silent, falling back to direct sound');
+  soundDelay.disconnect(); soundDelay = null;
+  if (!isPreview) movie.muted = false;
+  renderMenu();
+  return false;
 }
 const routed = new WeakSet();
 function routeMovieSound(stream) {
@@ -902,6 +959,7 @@ setInterval(async () => {
   (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') now[s.kind] = { ...s }; });
   const [a, v, la, lv] = [now.audio, now.video, lastStats?.audio, lastStats?.video];
   lastStats = now;
+  if (a && !soundStillFlowing(a)) return;
   if (!a || !v || !la || !lv) return;
   const per = (x, y, sum, count) => (x[sum] - y[sum]) / Math.max(1, x[count] - y[count]);
   // picture: jitter buffer + decode + about one frame to reach the screen; sound: its jitter buffer
@@ -1049,6 +1107,7 @@ function snap(video, on) {
 function endDate(fromRemote) {
   if (S.ended) return;
   S.ended = true;
+  writeJson('dateNightPos', null);
   if (!fromRemote) send({ type: 'end' });
   if (isHost) movie.pause();
   S.snaps.me = snap($('#camMe'), S.camOn);

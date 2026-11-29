@@ -5,8 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com https://unpkg.com; font-src https://fonts.gstatic.com https://unpkg.com; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://*.workers.dev https://cdn.jsdelivr.net https://storage.googleapis.com; media-src 'self' blob: mediastream:; img-src 'self' data: blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com https://unpkg.com; font-src https://fonts.gstatic.com https://unpkg.com; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://date-night-turn.cyph-dates.workers.dev https://cdn.jsdelivr.net https://storage.googleapis.com; media-src 'self' blob: mediastream:; img-src 'self' data: blob:">
 <title>Date Night</title>
+<!-- The card WhatsApp / iMessage show when the invite link is sent. No names: the repo is public. -->
+<meta name="description" content="Tap to open your invitation. Dress code: comfy. Snacks: mandatory.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Date Night">
+<meta property="og:title" content="You’re invited to a date night">
+<meta property="og:description" content="Tap to open your invitation. Dress code: comfy. Snacks: mandatory.">
+<meta property="og:url" content="https://cyph08.github.io/date-night/">
+<meta property="og:image" content="https://cyph08.github.io/date-night/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An admit-one ticket: You’re invited to a date night">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0c0a12">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%AC%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -92,7 +105,8 @@
     <p id="lobbyText" class="muted"></p>
     <div id="linkBox" class="linkbox" hidden>
       <input id="inviteLink" readonly aria-label="Invite link">
-      <button class="btn" id="copyLink"><i class="ph ph-copy"></i>Copy</button>
+      <button class="btn" id="copyLink" title="Copy the invitation message with the link"><i class="ph ph-copy"></i>Copy</button>
+      <button class="btn primary" id="shareInvite" hidden><i class="ph ph-paper-plane-tilt"></i>Send</button>
     </div>
     <div id="hostTools" class="hosttools" hidden>
       <label class="drop small">
