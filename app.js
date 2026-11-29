@@ -225,6 +225,19 @@ $('#micBtn').onclick = () => { S.micOn = !S.micOn; applyMyMedia(); };
 })();
 
 // ---------- connection ----------
+// Relay for networks that can't reach each other directly (CGNAT, mobile data, strict routers).
+// It's the Cloudflare Worker in turn/. Empty = direct connections only.
+const TURN_URL = '';
+async function iceConfig() {
+  const iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+  if (TURN_URL) try {
+    const r = await fetch(TURN_URL, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error('relay ' + r.status);
+    for (const s of [].concat((await r.json()).iceServers)) // browsers block port 53, so drop those URLs
+      iceServers.push({ ...s, urls: [].concat(s.urls).filter(u => !/:53(\?|$)/.test(u)) });
+  } catch (e) { log('relay unavailable, trying direct only', e); }
+  return { iceServers };
+}
 function send(msg) {
   if (conn && conn.open) conn.send(msg);
 }
@@ -236,7 +249,7 @@ function startPing() {
 function wire(c) {
   c.on('open', () => onOpen(c));
   c.on('data', onMsg);
-  c.on('close', onClose);
+  c.on('close', () => c === conn && onClose());
   c.on('error', e => log('conn error', e));
 }
 function onOpen(c) {
@@ -333,8 +346,8 @@ function setMovie(file) {
 // No movie to hand yet? A 2-minute clip with a running timer, so you can check both screens stay in sync.
 $('#useSample').onclick = () => { setMovie({ url: 'sample.mp4', name: 'Sample clip (2 min)' }); toast('Sample clip loaded'); };
 $('#previewHer').onclick = () => window.open($('#inviteLink').value + '&preview=1', 'herSide', `popup,width=${Math.round(screen.availWidth / 2)},height=${Math.round(screen.availHeight * .8)},left=${Math.round(screen.availWidth / 2)},top=40`);
-function startPeer() {
-  peer = new Peer('gd-' + cfg.room, { debug: 1 });
+async function startPeer() {
+  peer = new Peer('gd-' + cfg.room, { debug: 1, config: await iceConfig() });
   peer.on('open', id => log('room open', id));
   peer.on('connection', c => {
     if (conn && conn.open) { log('rejected extra visitor', c.peer); c.on('open', () => c.close()); return; } // only two seats
@@ -349,7 +362,7 @@ function startPeer() {
 }
 function lobbyWaiting() {
   $('#lobbyTitle').textContent = `Waiting for ${cfg.guest}…`;
-  $('#lobbyText').textContent = 'Send her the link below. Your seats are saved.';
+  $('#lobbyText').textContent = 'Send her the link below. Pick the movie now; Start appears once she joins.';
   $('#startDate').hidden = true;
 }
 function lobbyReady() {
@@ -446,7 +459,7 @@ function guestInit() {
     $('#lobbyTitle').textContent = 'Finding your seat…';
     $('#lobbyText').textContent = `Connecting to ${cfg.host}…`;
     show('lobby');
-    peer = new Peer({ debug: 1 });
+    peer = new Peer({ debug: 1, config: await iceConfig() });
     peer.on('open', connectToHost);
     peer.on('call', onCall);
     peer.on('disconnected', () => setTimeout(() => peer.destroyed || peer.reconnect(), 2000));
@@ -464,6 +477,14 @@ function connectToHost() {
   if (conn?.open || !peer?.open) return;
   conn = peer.connect('gd-' + cfg.room, { reliable: true });
   wire(conn);
+  // A connection that can't find a route never errors, it just hangs. Give it 15s, then try again.
+  const mine = conn;
+  setTimeout(() => {
+    if (mine !== conn || mine.open) return;
+    log('connect timed out, retrying');
+    $('#lobbyText').textContent = `Still trying to reach ${cfg.host}… keep this tab open.`;
+    conn = null; mine.close(); connectToHost();
+  }, 15000);
 }
 function onCall(call) {
   if (call.peer !== 'gd-' + cfg.room) return call.close(); // only accept streams from the host
