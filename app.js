@@ -1189,7 +1189,7 @@ async function runBooth(fromRemote) {
   const meVid = isHost ? $('#boothR') : $('#boothL'), themVid = isHost ? $('#boothL') : $('#boothR');
   for (let i = 0; i < POSES.length; i++) {
     $('#boothPose').textContent = POSES[i];
-    for (const n of [3, 2, 1]) {
+    for (const n of [5, 4, 3, 2, 1]) {
       const el = $('#boothCount');
       el.textContent = n; el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
       await sleep(1000);
